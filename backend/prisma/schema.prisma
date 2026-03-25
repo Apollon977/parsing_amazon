@@ -1,0 +1,294 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum CrawlJobType {
+  PRODUCT_PAGE
+  PRODUCT_REVIEWS_PAGE
+  OFFER_LISTING_PAGE
+  SEARCH_RESULTS_PAGE
+  CATEGORY_PAGE
+  SELLER_PAGE
+}
+
+enum CrawlTargetType {
+  PRODUCT
+  REVIEWS
+  CATEGORY
+  SELLER
+  OFFER_LISTING
+  SEARCH_QUERY
+}
+
+enum CrawlJobStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+  RETRYING
+  CANCELLED
+}
+
+enum RawPageType {
+  PRODUCT_PAGE
+  PRODUCT_REVIEWS_PAGE
+  OFFER_LISTING_PAGE
+  SEARCH_RESULTS_PAGE
+  CATEGORY_PAGE
+  SELLER_PAGE
+}
+
+enum RawPageStorageProvider {
+  FILESYSTEM
+  OBJECT_STORAGE
+  DATABASE
+}
+
+enum ProductStatus {
+  ACTIVE
+  OUT_OF_STOCK
+  UNAVAILABLE
+  REMOVED
+}
+
+enum OfferCondition {
+  NEW
+  USED
+  RENEWED
+  COLLECTIBLE
+  OPEN_BOX
+  UNKNOWN
+}
+
+enum FulfillmentChannel {
+  AMAZON
+  MERCHANT
+  UNKNOWN
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  name      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model CrawlJob {
+  id              BigInt          @id @default(autoincrement())
+  publicId        String          @unique @default(uuid()) @db.Uuid
+  marketplaceCode String          @default("US") @db.VarChar(16)
+  type            CrawlJobType
+  targetType      CrawlTargetType
+  status          CrawlJobStatus  @default(PENDING)
+  sourceUrl       String          @db.VarChar(2048)
+  targetKey       String          @db.VarChar(255)
+  payload         Json?
+  attempt         Int             @default(0)
+  priority        Int             @default(100)
+  parserVersion   String?         @db.VarChar(64)
+  errorMessage    String?         @db.Text
+  scheduledAt     DateTime        @default(now())
+  startedAt       DateTime?
+  finishedAt      DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  rawPages        RawPage[]
+
+  @@index([status, scheduledAt])
+  @@index([marketplaceCode, targetType, targetKey])
+}
+
+model RawPage {
+  id              BigInt                 @id @default(autoincrement())
+  crawlJobId      BigInt?
+  marketplaceCode String                 @default("US") @db.VarChar(16)
+  pageType        RawPageType
+  sourceUrl       String                 @db.VarChar(2048)
+  canonicalUrl    String?                @db.VarChar(2048)
+  targetType      CrawlTargetType
+  targetKey       String                 @db.VarChar(255)
+  storageProvider RawPageStorageProvider @default(FILESYSTEM)
+  storageKey      String                 @db.VarChar(512)
+  contentSha256   String                 @db.Char(64)
+  contentType     String?                @db.VarChar(128)
+  byteSize        Int?
+  httpStatus      Int?
+  parserVersion   String?                @db.VarChar(64)
+  responseHeaders Json?
+  fetchedAt       DateTime               @default(now())
+  createdAt       DateTime               @default(now())
+  crawlJob        CrawlJob?              @relation(fields: [crawlJobId], references: [id], onDelete: SetNull)
+
+  @@unique([storageProvider, storageKey])
+  @@index([crawlJobId])
+  @@index([marketplaceCode, pageType, targetKey, fetchedAt])
+  @@index([contentSha256])
+}
+
+model Product {
+  id              BigInt             @id @default(autoincrement())
+  marketplaceCode String             @default("US") @db.VarChar(16)
+  asin            String             @db.VarChar(32)
+  parentProductId BigInt?
+  title           String             @db.VarChar(1024)
+  brand           String?            @db.VarChar(255)
+  description     String?            @db.Text
+  productUrl      String?            @db.VarChar(2048)
+  mainImageUrl    String?            @db.VarChar(2048)
+  averageRating   Decimal?           @db.Decimal(3, 2)
+  ratingsCount    Int?
+  reviewsCount    Int?
+  status          ProductStatus      @default(ACTIVE)
+  lastSeenAt      DateTime?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  parentProduct   Product?           @relation("ProductVariants", fields: [parentProductId], references: [id], onDelete: SetNull)
+  variants        Product[]          @relation("ProductVariants")
+  categories      ProductCategory[]
+  offers          ProductOffer[]
+  reviews         Review[]
+  reviewStats     ProductReviewStat?
+
+  @@unique([marketplaceCode, asin])
+  @@index([marketplaceCode, brand])
+  @@index([parentProductId])
+}
+
+model Category {
+  id              BigInt            @id @default(autoincrement())
+  marketplaceCode String            @default("US") @db.VarChar(16)
+  categoryKey     String            @db.VarChar(255)
+  browseNodeId    String?           @db.VarChar(64)
+  name            String            @db.VarChar(255)
+  slug            String?           @db.VarChar(255)
+  path            String?           @db.VarChar(2048)
+  depth           Int?
+  parentId        BigInt?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  parent          Category?         @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children        Category[]        @relation("CategoryTree")
+  products        ProductCategory[]
+
+  @@unique([marketplaceCode, categoryKey])
+  @@index([marketplaceCode, browseNodeId])
+  @@index([parentId])
+}
+
+model ProductCategory {
+  productId      BigInt
+  categoryId     BigInt
+  isPrimary      Boolean  @default(false)
+  rankInCategory Int?
+  firstSeenAt    DateTime @default(now())
+  lastSeenAt     DateTime @default(now())
+  product        Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  category       Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([productId, categoryId])
+  @@index([categoryId, rankInCategory])
+}
+
+model Seller {
+  id              BigInt         @id @default(autoincrement())
+  marketplaceCode String         @default("US") @db.VarChar(16)
+  sellerKey       String         @db.VarChar(255)
+  name            String         @db.VarChar(255)
+  storeUrl        String?        @db.VarChar(2048)
+  ratingPercent   Decimal?       @db.Decimal(5, 2)
+  ratingsCount    Int?
+  countryCode     String?        @db.VarChar(8)
+  lastSeenAt      DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  offers          ProductOffer[]
+
+  @@unique([marketplaceCode, sellerKey])
+  @@index([marketplaceCode, name])
+}
+
+model ProductOffer {
+  id                 BigInt             @id @default(autoincrement())
+  marketplaceCode    String             @default("US") @db.VarChar(16)
+  productId          BigInt
+  sellerId           BigInt
+  listingUrl         String?            @db.VarChar(2048)
+  conditionType      OfferCondition     @default(UNKNOWN)
+  fulfillmentChannel FulfillmentChannel @default(UNKNOWN)
+  currencyCode       String?            @db.Char(3)
+  priceAmount        Decimal?           @db.Decimal(12, 2)
+  shippingAmount     Decimal?           @db.Decimal(12, 2)
+  isBuyBox           Boolean            @default(false)
+  availabilityText   String?            @db.VarChar(512)
+  shipsFromText      String?            @db.VarChar(255)
+  soldByText         String?            @db.VarChar(255)
+  capturedAt         DateTime           @default(now())
+  lastSeenAt         DateTime           @default(now())
+  product            Product            @relation(fields: [productId], references: [id], onDelete: Cascade)
+  seller             Seller             @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+
+  @@unique([marketplaceCode, productId, sellerId, conditionType, fulfillmentChannel])
+  @@index([productId, isBuyBox])
+  @@index([sellerId, lastSeenAt])
+}
+
+model ReviewAuthor {
+  id              BigInt   @id @default(autoincrement())
+  marketplaceCode String   @default("US") @db.VarChar(16)
+  authorKey       String   @db.VarChar(255)
+  displayName     String   @db.VarChar(255)
+  profileUrl      String?  @db.VarChar(2048)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  reviews         Review[]
+
+  @@unique([marketplaceCode, authorKey])
+  @@index([marketplaceCode, displayName])
+}
+
+model Review {
+  id               BigInt        @id @default(autoincrement())
+  marketplaceCode  String        @default("US") @db.VarChar(16)
+  externalId       String        @db.VarChar(64)
+  productId        BigInt
+  authorId         BigInt?
+  rating           Decimal       @db.Decimal(2, 1)
+  title            String?       @db.VarChar(1024)
+  body             String?       @db.Text
+  reviewedAt       DateTime?
+  verifiedPurchase Boolean       @default(false)
+  vineVoice        Boolean       @default(false)
+  helpfulVotes     Int           @default(0)
+  firstSeenAt      DateTime      @default(now())
+  lastSeenAt       DateTime      @default(now())
+  isDeleted        Boolean       @default(false)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  product          Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  author           ReviewAuthor? @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@unique([marketplaceCode, externalId])
+  @@index([productId, reviewedAt])
+  @@index([authorId])
+  @@index([marketplaceCode, reviewedAt])
+}
+
+model ProductReviewStat {
+  productId     BigInt    @id
+  reviewsCount  Int       @default(0)
+  averageRating Decimal?  @db.Decimal(3, 2)
+  rating1Count  Int       @default(0)
+  rating2Count  Int       @default(0)
+  rating3Count  Int       @default(0)
+  rating4Count  Int       @default(0)
+  rating5Count  Int       @default(0)
+  lastReviewAt  DateTime?
+  updatedAt     DateTime  @updatedAt
+  product       Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+}

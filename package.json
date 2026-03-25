@@ -1,0 +1,29 @@
+{
+  "name": "testovoe",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "parser:start": "node parser/index.js",
+    "parser:manual": "node parser/manual-session/index.js",
+    "frontend:dev": "npm --prefix frontend run dev",
+    "frontend:build": "npm --prefix frontend run build",
+    "frontend:preview": "npm --prefix frontend run preview",
+    "backend:dev": "npm --prefix backend run start:dev",
+    "backend:build": "npm --prefix backend run build",
+    "backend:worker": "npm --prefix backend run start:worker",
+    "backend:worker:pool": "npm --prefix backend run start:worker:pool",
+    "backend:test": "npm --prefix backend run test",
+    "backend:prisma:generate": "npm --prefix backend run prisma:generate",
+    "backend:prisma:migrate": "npm --prefix backend run prisma:migrate:dev"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "cors": "^2.8.6",
+    "koffi-curl": "^0.1.23"
+  }
+}
